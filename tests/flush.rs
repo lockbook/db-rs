@@ -3,13 +3,13 @@ use db_rs::{View, config::Config, views::hashmap::DbHashMap};
 type Map = DbHashMap<String, u64>;
 
 #[test]
-fn the_full_flush_is_the_default() {
-    assert!(!Config::default().plain_flush);
+fn flushing_is_the_default() {
+    assert!(!Config::default().no_flush);
 }
 
 #[test]
-fn both_flushes_reopen_with_their_writes() {
-    for config in [Config::test(), Config::test().plain_flush()] {
+fn both_settings_reopen_with_their_writes() {
+    for config in [Config::test(), Config::test().no_flush()] {
         let mut db = Map::init(&config).unwrap();
         write(&mut db, "one", 1);
         db.snapshot().unwrap();

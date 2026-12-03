@@ -14,7 +14,7 @@ pub struct Config {
     /// Keeps data only in the view, without filesystem access or IPC; ignores `log_location`.
     pub in_memory: bool,
     pub read_only: bool,
-    pub plain_flush: bool,
+    pub no_flush: bool,
 }
 
 impl Config {
@@ -37,8 +37,8 @@ impl Config {
         self
     }
 
-    pub fn plain_flush(mut self) -> Self {
-        self.plain_flush = true;
+    pub fn no_flush(mut self) -> Self {
+        self.no_flush = true;
         self
     }
 
