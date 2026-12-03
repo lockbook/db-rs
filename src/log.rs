@@ -8,7 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    config::Config,
+    config::{Config, Flush},
     errors::{Error, Result},
     guard::Lock,
     payload_buffer::PayloadBuffer,
@@ -49,6 +49,7 @@ pub struct Log {
     pub(crate) seq_no: u64,
     pub(crate) poisoned: bool,
     pub(crate) read_only: bool,
+    flush: Flush,
     incomplete_write: Option<usize>,
     notifications: Option<Sender<Notification>>,
 }
@@ -67,6 +68,7 @@ impl Log {
             seq_no: 0,
             poisoned: false,
             read_only: config.read_only,
+            flush: config.flush,
             incomplete_write: None,
             notifications: None,
         };
@@ -183,17 +185,25 @@ impl Log {
     }
 
     pub(crate) fn append(&mut self, entry: LogEntry<'_>) -> Result<()> {
+        let flush = match entry {
+            LogEntry::Events { .. } => self.flush,
+            LogEntry::Snapshot => Flush::Full,
+        };
         if let Some(file) = &mut self.file {
-            Self::append_to(file, entry)?;
+            Self::append_to(file, entry, flush)?;
         }
         Ok(())
     }
 
-    fn append_to(file: &mut File, entry: LogEntry<'_>) -> Result<()> {
+    fn append_to(file: &mut File, entry: LogEntry<'_>, flush: Flush) -> Result<()> {
         let mut buffer = PayloadBuffer::default();
         buffer.push_encoded(&entry)?;
         file.write_all(&buffer.bytes)?;
-        file.sync_all()?;
+        match flush {
+            Flush::Full => file.sync_all()?,
+            Flush::Plain => plain_flush(file)?,
+            Flush::None => {}
+        }
         Ok(())
     }
 
@@ -213,7 +223,7 @@ impl Log {
                 .create(true)
                 .truncate(true)
                 .open(&temporary_path)?;
-            Self::append_to(&mut file, LogEntry::Events { seq_no, payload })?;
+            Self::append_to(&mut file, LogEntry::Events { seq_no, payload }, Flush::Full)?;
         }
         Ok(Some(path))
     }
@@ -278,6 +288,30 @@ impl Log {
         file.lock()?;
         Ok(Lock(Some(file)))
     }
+}
+
+#[cfg(target_vendor = "apple")]
+fn plain_flush(file: &File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    unsafe extern "C" {
+        safe fn fsync(fd: std::ffi::c_int) -> std::ffi::c_int;
+    }
+
+    loop {
+        if fsync(file.as_raw_fd()) == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn plain_flush(file: &File) -> io::Result<()> {
+    file.sync_data()
 }
 
 #[cfg(test)]
