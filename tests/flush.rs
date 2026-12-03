@@ -1,20 +1,15 @@
-use db_rs::{
-    View,
-    config::{Config, Flush},
-    views::hashmap::DbHashMap,
-};
+use db_rs::{View, config::Config, views::hashmap::DbHashMap};
 
 type Map = DbHashMap<String, u64>;
 
 #[test]
-fn full_is_the_default() {
-    assert_eq!(Config::default().flush, Flush::Full);
+fn the_full_flush_is_the_default() {
+    assert!(!Config::default().plain_flush);
 }
 
 #[test]
-fn every_level_reopens_with_its_writes() {
-    for flush in [Flush::Full, Flush::Plain, Flush::None] {
-        let config = Config::test().flush(flush);
+fn both_flushes_reopen_with_their_writes() {
+    for config in [Config::test(), Config::test().plain_flush()] {
         let mut db = Map::init(&config).unwrap();
         write(&mut db, "one", 1);
         db.snapshot().unwrap();

@@ -5,14 +5,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Flush {
-    #[default]
-    Full,
-    Plain,
-    None,
-}
-
 #[derive(Default)]
 pub struct Config {
     /// Persistent databases coordinate transactions through `db.lock` in this directory.
@@ -22,7 +14,7 @@ pub struct Config {
     /// Keeps data only in the view, without filesystem access or IPC; ignores `log_location`.
     pub in_memory: bool,
     pub read_only: bool,
-    pub flush: Flush,
+    pub plain_flush: bool,
 }
 
 impl Config {
@@ -45,8 +37,8 @@ impl Config {
         self
     }
 
-    pub fn flush(mut self, flush: Flush) -> Self {
-        self.flush = flush;
+    pub fn plain_flush(mut self) -> Self {
+        self.plain_flush = true;
         self
     }
 

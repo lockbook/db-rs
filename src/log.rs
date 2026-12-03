@@ -8,7 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    config::{Config, Flush},
+    config::Config,
     errors::{Error, Result},
     guard::Lock,
     payload_buffer::PayloadBuffer,
@@ -49,7 +49,7 @@ pub struct Log {
     pub(crate) seq_no: u64,
     pub(crate) poisoned: bool,
     pub(crate) read_only: bool,
-    flush: Flush,
+    plain_flush: bool,
     incomplete_write: Option<usize>,
     notifications: Option<Sender<Notification>>,
 }
@@ -68,7 +68,7 @@ impl Log {
             seq_no: 0,
             poisoned: false,
             read_only: config.read_only,
-            flush: config.flush,
+            plain_flush: config.plain_flush,
             incomplete_write: None,
             notifications: None,
         };
@@ -185,24 +185,21 @@ impl Log {
     }
 
     pub(crate) fn append(&mut self, entry: LogEntry<'_>) -> Result<()> {
-        let flush = match entry {
-            LogEntry::Events { .. } => self.flush,
-            LogEntry::Snapshot => Flush::Full,
-        };
+        let plain = self.plain_flush && matches!(entry, LogEntry::Events { .. });
         if let Some(file) = &mut self.file {
-            Self::append_to(file, entry, flush)?;
+            Self::append_to(file, entry, plain)?;
         }
         Ok(())
     }
 
-    fn append_to(file: &mut File, entry: LogEntry<'_>, flush: Flush) -> Result<()> {
+    fn append_to(file: &mut File, entry: LogEntry<'_>, plain: bool) -> Result<()> {
         let mut buffer = PayloadBuffer::default();
         buffer.push_encoded(&entry)?;
         file.write_all(&buffer.bytes)?;
-        match flush {
-            Flush::Full => file.sync_all()?,
-            Flush::Plain => plain_flush(file)?,
-            Flush::None => {}
+        if plain {
+            plain_flush(file)?;
+        } else {
+            file.sync_all()?;
         }
         Ok(())
     }
@@ -223,7 +220,7 @@ impl Log {
                 .create(true)
                 .truncate(true)
                 .open(&temporary_path)?;
-            Self::append_to(&mut file, LogEntry::Events { seq_no, payload }, Flush::Full)?;
+            Self::append_to(&mut file, LogEntry::Events { seq_no, payload }, false)?;
         }
         Ok(Some(path))
     }
