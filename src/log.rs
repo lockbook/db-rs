@@ -65,6 +65,7 @@ pub struct Log {
     pub(crate) seq_no: u64,
     pub(crate) poisoned: bool,
     pub(crate) read_only: bool,
+    no_flush: bool,
     incomplete_write: Option<usize>,
     notifications: Option<Sender<Notification>>,
 }
@@ -83,6 +84,7 @@ impl Log {
             seq_no: 0,
             poisoned: false,
             read_only: config.read_only,
+            no_flush: config.no_flush,
             incomplete_write: None,
             notifications: None,
         };
@@ -204,17 +206,20 @@ impl Log {
     }
 
     pub(crate) fn append(&mut self, entry: LogEntry<'_>) -> Result<()> {
+        let flush = !self.no_flush || matches!(entry, LogEntry::Snapshot);
         if let Some(file) = &mut self.file {
-            Self::append_to(file, entry)?;
+            Self::append_to(file, entry, flush)?;
         }
         Ok(())
     }
 
-    fn append_to(file: &mut File, entry: LogEntry<'_>) -> Result<()> {
+    fn append_to(file: &mut File, entry: LogEntry<'_>, flush: bool) -> Result<()> {
         let mut buffer = PayloadBuffer::default();
         buffer.push_encoded(&entry)?;
         file.write_all(&buffer.bytes)?;
-        file.sync_all()?;
+        if flush {
+            file.sync_all()?;
+        }
         Ok(())
     }
 
@@ -234,7 +239,7 @@ impl Log {
                 .create(true)
                 .truncate(true)
                 .open(&temporary_path)?;
-            Self::append_to(&mut file, LogEntry::Events { seq_no, payload })?;
+            Self::append_to(&mut file, LogEntry::Events { seq_no, payload }, true)?;
         }
         Ok(Some(path))
     }
