@@ -15,6 +15,7 @@ pub struct Config {
     pub in_memory: bool,
     pub read_only: bool,
     pub no_flush: bool,
+    pub from_start: bool,
 }
 
 impl Config {
@@ -39,6 +40,11 @@ impl Config {
 
     pub fn no_flush(mut self) -> Self {
         self.no_flush = true;
+        self
+    }
+
+    pub fn from_start(mut self) -> Self {
+        self.from_start = true;
         self
     }
 

@@ -89,7 +89,11 @@ impl Log {
             notifications: None,
         };
         if !config.in_memory {
-            let candidate = Self::find_latest(config)?;
+            let candidate = if config.from_start {
+                Self::find_oldest(config)?
+            } else {
+                Self::find_latest(config)?
+            };
             let create = candidate.is_none();
             let path = candidate.unwrap_or_else(|| log.directory.join("db.0.log"));
             log.file = Some(log.open(&path, create)?);
@@ -134,6 +138,17 @@ impl Log {
     }
 
     pub fn find_latest(config: &Config) -> io::Result<Option<PathBuf>> {
+        Self::find_candidate(config, |sequence, current| sequence > current)
+    }
+
+    pub fn find_oldest(config: &Config) -> io::Result<Option<PathBuf>> {
+        Self::find_candidate(config, |sequence, current| sequence < current)
+    }
+
+    fn find_candidate(
+        config: &Config,
+        replaces: impl Fn(u64, u64) -> bool,
+    ) -> io::Result<Option<PathBuf>> {
         if config.in_memory {
             return Ok(None);
         }
@@ -142,7 +157,7 @@ impl Log {
         } else {
             &config.log_location
         };
-        let mut latest: Option<(u64, fs::DirEntry)> = None;
+        let mut found: Option<(u64, fs::DirEntry)> = None;
 
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
@@ -152,15 +167,15 @@ impl Log {
             let Some(sequence) = Self::log_sequence(&entry.file_name()) else {
                 continue;
             };
-            if latest
+            if found
                 .as_ref()
-                .is_none_or(|(current, _)| sequence > *current)
+                .is_none_or(|(current, _)| replaces(sequence, *current))
             {
-                latest = Some((sequence, entry));
+                found = Some((sequence, entry));
             }
         }
 
-        Ok(latest.map(|(_, entry)| entry.path()))
+        Ok(found.map(|(_, entry)| entry.path()))
     }
 
     fn log_sequence(name: &std::ffi::OsStr) -> Option<u64> {
@@ -473,6 +488,20 @@ mod tests {
         assert_eq!(
             Log::find_latest(&config).unwrap(),
             Some(config.log_location.join("db.10.log"))
+        );
+    }
+
+    #[test]
+    fn finds_oldest_log_candidate() {
+        let config = Config::test();
+        for name in ["db.7.log", "db.9.log", "db.10.log", "db.3.tmp", "notes"] {
+            File::create(config.log_location.join(name)).unwrap();
+        }
+        fs::create_dir(config.log_location.join("db.1.log")).unwrap();
+
+        assert_eq!(
+            Log::find_oldest(&config).unwrap(),
+            Some(config.log_location.join("db.7.log"))
         );
     }
 
